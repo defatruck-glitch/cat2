@@ -1,0 +1,67 @@
+name: Build Kivy APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip autoconf automake libtool pkg-config zlib1g-dev libncurses-dev libtinfo6 cmake libffi-dev libssl-dev autopoint gettext libltdl-dev
+
+      - name: Install Buildozer
+        run: |
+          python -m pip install --upgrade pip
+          pip install buildozer==1.6.0 setuptools wheel cython==0.29.34
+
+      - name: Install Android SDK
+        run: |
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$SDK/cmdline-tools/latest"
+          cp -a "$ANDROID_HOME/cmdline-tools/latest/." "$SDK/cmdline-tools/latest/"
+
+          mkdir -p "$SDK/tools/bin"
+          ln -sf "$SDK/cmdline-tools/latest/bin/sdkmanager" "$SDK/tools/bin/sdkmanager"
+          ln -sf "$SDK/cmdline-tools/latest/bin/avdmanager" "$SDK/tools/bin/avdmanager"
+
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          set +o pipefail
+          yes | "$MANAGER" --sdk_root="$SDK" --licenses
+          set -o pipefail
+
+          "$MANAGER" --sdk_root="$SDK" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+          test -x "$SDK/build-tools/35.0.0/aidl"
+          test -x "$SDK/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK/cmdline-tools/latest/bin/avdmanager"
+
+          "$SDK/cmdline-tools/latest/bin/avdmanager" list target
+
+      - name: Build APK
+        run: |
+          buildozer -v android debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: bin/*.apk
